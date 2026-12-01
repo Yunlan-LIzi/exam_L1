@@ -211,9 +211,3 @@ exam_L1/
 ```
 
 > `Drivers/CMSIS/Lib`（34MB 预编译库）与 `Drivers/CMSIS/DSP`（12MB）本项目未使用，已在 `.gitignore` 中排除，可由 CubeMX 重新生成。
-
----
-
-## 说明
-
-本项目为 BNGU 电控组 2026 秋招考核初级题的自主实现，用于记录学习过程与调试经验。
