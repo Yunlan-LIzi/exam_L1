@@ -110,12 +110,15 @@ main.c 中所有用户代码位于 CubeMX 的 `USER CODE` 区内，重新生成�
 
 ### 参数定义（PD 区）
 
+PD 区用 `static const` 普通变量保存参数（不使用宏）：
+
 ```c
-#define ADC_FULL_SCALE   4095u   /* 12 位 ADC 满量程 */
-#define PWM_ARR          999u    /* TIM2 ARR：一圈 1000 个计数 */
-#define PWM_CCR_MAX      1000u   /* 占空比上限 = ARR + 1 */
-#define FILTER_DIV       4u      /* 一阶低通：新值占 1/4 权重 */
+static const uint32_t ADC_FULL_SCALE = 4095u;   /* 12 位 ADC 满量程 */
+static const uint32_t PWM_CCR_MAX    = 1000u;   /* 占空比上限 = ARR + 1 */
+static const uint32_t FILTER_DIV     = 4u;      /* 一阶低通：新值占 1/4 权重 */
 ```
+
+> TIM2 的自动重装值 ARR = 999 由 CubeMX 在 `MX_TIM2_Init()` 中直接配置（72MHz / 1000 = 72kHz）。
 
 ### 四个功能函数（0 区）
 

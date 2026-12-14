@@ -32,10 +32,19 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define ADC_FULL_SCALE 4095u 
-#define PWM_ARR        999u
-#define PWM_CCR_MAX    1000u
-#define FILTER_DIV     4u
+/* ===== 任务一参数：原宏定义改为普通变量（数值、类型与原宏一致） ===== */
+
+/* ADC 满量程：12 位 ADC 的输出范围 0~4095 */
+static const uint32_t ADC_FULL_SCALE = 4095u;
+
+/* PWM 比较值上限：对应 100% 占空比（TIM2 计数 0~999，共 1000 级亮度） */
+static const uint32_t PWM_CCR_MAX = 1000u;
+
+/* 一阶低通滤波系数：新值 = (旧值 × 3 + 本次采样) / 4 */
+static const uint32_t FILTER_DIV = 4u;
+
+/* 注：PWM 自动重装值 ARR = 999 由 CubeMX 在 MX_TIM2_Init() 中直接配置
+ *     (72MHz / (999 + 1) = 72kHz)，原 PWM_ARR 宏在工程中未被引用，故删除 */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -63,7 +72,20 @@ static void MX_TIM2_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/* =====================================================================
+ * 任务一：电位器调光（ADC + PWM）
+ *   电位器分压 -> PA0(ADC1_IN0) 采样 -> 一阶低通滤波
+ *   -> 线性映射为占空比 -> TIM2_CH2(PA1) 输出 72kHz PWM -> LED 亮度
+ * ===================================================================== */
+
+/* 滤波器内部状态：保存上一次的滤波结果（初值 0） */
 static uint32_t s_filter = 0u;
+
+/**
+  * @brief  读取一次 ADC 原始采样值
+  * @note   轮询等待转换完成，超时时间 10ms
+  * @retval 12 位采样值（0~4095）；超时返回 0
+  */
 static uint32_t Adc_ReadRaw(void)
 {
 	if(HAL_ADC_PollForConversion(&hadc1, 10u) != HAL_OK){
@@ -72,26 +94,39 @@ static uint32_t Adc_ReadRaw(void)
 	return HAL_ADC_GetValue(&hadc1);
 }
 
+/**
+  * @brief  一阶低通滤波（IIR），抑制电位器抖动、让亮度变化平滑
+  * @param  raw 本次 ADC 采样值
+  * @retval 滤波后的值
+  * @note   公式：新值 = (旧值 × 3 + 本次值) / 4，即权重 3/4 旧 + 1/4 新
+  */
 static uint32_t Adc_Filter(uint32_t raw)
 {
 	s_filter = (s_filter * (FILTER_DIV - 1u) + raw) / FILTER_DIV;
 	return s_filter;
 }
 
+/**
+  * @brief  把 ADC 值（0~4095）线性映射为 PWM 比较值（0~1000）
+  * @param  adc 滤波后的 ADC 值
+  * @retval PWM 比较值，对应 0%~100% 占空比
+  */
 static uint32_t Duty_FromAdc(uint32_t adc)
 {
 	return (adc * PWM_CCR_MAX) / ADC_FULL_SCALE;
 }
 
+/**
+  * @brief  写入 PWM 比较值，控制 LED 亮度
+  * @param  ccr 比较值，超过上限时自动限幅（防止越界）
+  */
 static void Pwm_SetDuty(uint32_t ccr)
 {
 	if(ccr > PWM_CCR_MAX){
 		ccr = PWM_CCR_MAX;
 	}
-  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_2, ccr);
+	__HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_2, ccr);
 }
-		
-	
 /* USER CODE END 0 */
 
 /**
@@ -125,10 +160,12 @@ int main(void)
   MX_ADC1_Init();
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
-  HAL_ADCEx_Calibration_Start(&hadc1);
+	/* ADC 自校准：消除 ADC 内部偏移误差（上电执行一次） */
+	HAL_ADCEx_Calibration_Start(&hadc1);
+	/* 启动 ADC：连续转换模式，转换结果持续写入数据寄存器 */
 	HAL_ADC_Start(&hadc1);
+	/* 启动 TIM2 通道 2 的 PWM 输出（PA1，72kHz） */
 	HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2);
-
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -138,11 +175,11 @@ int main(void)
 		/* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    uint32_t raw = Adc_ReadRaw();
-		uint32_t adc = Adc_Filter(raw);
-		Pwm_SetDuty(Duty_FromAdc(adc));
-		HAL_Delay(1);
-		
+    /* 任务一主循环：采样 -> 滤波 -> 映射 -> 输出 PWM */
+    uint32_t raw = Adc_ReadRaw();              /* 步骤1：读取电位器电压，得到 0~4095 */
+		uint32_t adc = Adc_Filter(raw);            /* 步骤2：一阶低通滤波，去掉采样抖动 */
+		Pwm_SetDuty(Duty_FromAdc(adc));            /* 步骤3：映射为占空比并写入 TIM2->CCR2 */
+		HAL_Delay(1);                              /* 约 1ms 更新一次，人眼看不到闪烁 */
   }
   /* USER CODE END 3 */
 }
