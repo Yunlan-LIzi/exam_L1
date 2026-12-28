@@ -32,14 +32,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-/* ADC 满量程：12 位 ADC 的输出范围 0~4095 */
-static const uint32_t ADC_FULL_SCALE = 4095u;
-
-/* PWM 比较值上限：对应 100% 占空比（TIM2 计数 0~999，共 1000 级亮度） */
-static const uint32_t PWM_CCR_MAX = 1000u;
-
-/* 一阶低通滤波系数：新值 = (旧值 × 3 + 本次采样) / 4 */
-static const uint32_t FILTER_DIV = 4u;
+static const uint32_t ADC_FULL_SCALE = 4095u; // 12位ADC满量程
+static const uint32_t PWM_CCR_MAX = 1000u;    // 对应100%占空比(ARR=999)
+static const uint32_t FILTER_DIV = 4u;        // 一阶低通系数，新值占1/4
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -68,6 +63,8 @@ static void MX_TIM2_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 static uint32_t s_filter = 0u;
+
+// 轮询读取一次ADC原始值
 static uint32_t Adc_ReadRaw(void)
 {
 	if(HAL_ADC_PollForConversion(&hadc1, 10u) != HAL_OK){
@@ -76,20 +73,23 @@ static uint32_t Adc_ReadRaw(void)
 	return HAL_ADC_GetValue(&hadc1);
 }
 
+// 一阶低通滤波，压一下电位器抖动
 static uint32_t Adc_Filter(uint32_t raw)
 {
-	s_filter = (s_filter * (FILTER_DIV - 1u) + raw) / FILTER_DIV;   /* FILTER_DIV：一阶低通系数 */
+	s_filter = (s_filter * (FILTER_DIV - 1u) + raw) / FILTER_DIV;
 	return s_filter;
 }
 
+// 把0~4095的ADC值映射到0~1000的占空比
 static uint32_t Duty_FromAdc(uint32_t adc)
 {
-	return (adc * PWM_CCR_MAX) / ADC_FULL_SCALE;                    /* PWM_CCR_MAX / ADC_FULL_SCALE：0~4095 映射为 0~1000 */
+	return (adc * PWM_CCR_MAX) / ADC_FULL_SCALE;
 }
 
+// 限幅后写入TIM2_CH2比较值
 static void Pwm_SetDuty(uint32_t ccr)
 {
-	if(ccr > PWM_CCR_MAX){                                          /* 超过 PWM_CCR_MAX 则限幅 */
+	if(ccr > PWM_CCR_MAX){
 		ccr = PWM_CCR_MAX;
 	}
 	__HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_2, ccr);
@@ -127,9 +127,9 @@ int main(void)
   MX_ADC1_Init();
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
-	HAL_ADCEx_Calibration_Start(&hadc1);
-	HAL_ADC_Start(&hadc1);
-	HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2);
+	HAL_ADCEx_Calibration_Start(&hadc1);       // ADC上电自校准
+	HAL_ADC_Start(&hadc1);                     // 开启连续采样
+	HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2);  // 开启PA1的PWM输出
   /* USER CODE END 2 */
 
   /* Infinite loop */
